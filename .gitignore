@@ -1,0 +1,8 @@
+.vs/
+**/bin/
+**/obj/
+**/node_modules/
+*.user
+*.suo
+GaragePro_Frontend/
+GaragePro_feature4_backup/
