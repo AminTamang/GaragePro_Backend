@@ -56,6 +56,69 @@ public class CustomerService : ICustomerService
             .FirstOrDefaultAsync();
     }
 
+    public async Task<List<PurchaseHistoryResponse>> GetPurchaseHistoryAsync(int customerId)
+    {
+        return await _context.Orders
+            .Where(x => x.CustomerId == customerId)
+            .Include(x => x.OrderParts)
+                .ThenInclude(x => x.Part)
+            .Include(x => x.OrderParts)
+                .ThenInclude(x => x.OrderPartInvoices)
+                .ThenInclude(x => x.Invoice)
+            .OrderByDescending(x => x.OrderDate)
+            .Select(order => new PurchaseHistoryResponse
+            {
+                OrderId = order.OrderId,
+                OrderDate = order.OrderDate,
+                InvoiceTotal = order.OrderParts
+                    .SelectMany(x => x.OrderPartInvoices)
+                    .Select(x => x.Invoice != null ? x.Invoice.InvoiceTotal : 0)
+                    .FirstOrDefault(),
+                DiscountPct = order.OrderParts
+                    .SelectMany(x => x.OrderPartInvoices)
+                    .Select(x => x.Invoice != null ? x.Invoice.DiscountPct : 0)
+                    .FirstOrDefault(),
+                Items = order.OrderParts.Select(item => new PurchaseHistoryItemResponse
+                {
+                    PartId = item.PartId,
+                    PartName = item.Part != null ? item.Part.PartName : string.Empty,
+                    Quantity = item.QtyOrdered,
+                    LineTotal = item.LineTotal
+                }).ToList()
+            })
+            .ToListAsync();
+    }
+
+    public async Task<List<ServiceHistoryResponse>> GetServiceHistoryAsync(int customerId)
+    {
+        return await _context.Appointments
+            .Where(x => x.CustomerId == customerId)
+            .Include(x => x.OrderPartPurchaseAppts)
+                .ThenInclude(x => x.OrderPartPurchaseApptReviews)
+                .ThenInclude(x => x.Review)
+            .OrderByDescending(x => x.ApptDate)
+            .Select(appointment => new ServiceHistoryResponse
+            {
+                AppointmentId = appointment.AppointmentId,
+                AppointmentDate = appointment.ApptDate,
+                AppointmentStatus = appointment.ApptStatus,
+                AppointmentNotes = appointment.ApptNotes,
+                VehiclePlate = appointment.VehiclePlate,
+                Reviews = appointment.OrderPartPurchaseAppts
+                    .SelectMany(x => x.OrderPartPurchaseApptReviews)
+                    .Where(x => x.Review != null)
+                    .Select(x => new ServiceReviewResponse
+                    {
+                        ReviewId = x.ReviewId,
+                        Rating = x.Review != null ? x.Review.Rating : (byte)0,
+                        Comment = x.Review != null ? x.Review.Comment : null,
+                        ReviewDate = x.Review != null ? x.Review.ReviewDate : DateTime.MinValue
+                    })
+                    .ToList()
+            })
+            .ToListAsync();
+    }
+
     public async Task<(bool Success, string Message, CustomerResponse? Data)> UpdateAsync(int id, UpdateCustomerRequest request)
     {
         var customer = await _context.Customers.FindAsync(id);

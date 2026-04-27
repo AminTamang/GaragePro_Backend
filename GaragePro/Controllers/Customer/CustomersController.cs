@@ -47,6 +47,32 @@ public class CustomersController : ControllerBase
         return Ok(ApiResponse.Ok("Customer details retrieved successfully.", data));
     }
 
+    [HttpGet("{customerId:int}/history/purchases")]
+    public async Task<IActionResult> GetPurchaseHistory(int customerId)
+    {
+        var customer = await _customerService.GetByIdAsync(customerId);
+        if (customer is null)
+        {
+            return NotFound(ApiResponse.Fail("Customer not found."));
+        }
+
+        var data = await _customerService.GetPurchaseHistoryAsync(customerId);
+        return Ok(ApiResponse.Ok("Purchase history retrieved successfully.", data));
+    }
+
+    [HttpGet("{customerId:int}/history/services")]
+    public async Task<IActionResult> GetServiceHistory(int customerId)
+    {
+        var customer = await _customerService.GetByIdAsync(customerId);
+        if (customer is null)
+        {
+            return NotFound(ApiResponse.Fail("Customer not found."));
+        }
+
+        var data = await _customerService.GetServiceHistoryAsync(customerId);
+        return Ok(ApiResponse.Ok("Service history retrieved successfully.", data));
+    }
+
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateCustomerRequest request)
     {
