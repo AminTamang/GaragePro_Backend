@@ -119,6 +119,42 @@ public class CustomerService : ICustomerService
         return (true, "Vehicle updated successfully.", MapVehicle(vehicle));
     }
 
+    public async Task<List<CustomerSearchResponseDto>> SearchCustomersAsync(string keyword)
+    {
+        var searchText = keyword.Trim();
+        var customerId = int.TryParse(searchText, out var parsedId) ? parsedId : (int?)null;
+
+        return await _context.Customers
+            .Include(x => x.Vehicles)
+            .Where(x =>
+                EF.Functions.ILike(x.CustomerName, $"%{searchText}%") ||
+                EF.Functions.ILike(x.CustomerEmail, $"%{searchText}%") ||
+                (x.CustomerPhone != null && EF.Functions.ILike(x.CustomerPhone, $"%{searchText}%")) ||
+                (customerId.HasValue && x.CustomerId == customerId.Value) ||
+                x.Vehicles.Any(v => EF.Functions.ILike(v.VehiclePlate, $"%{searchText}%")))
+            .OrderBy(x => x.CustomerName)
+            .Select(x => new CustomerSearchResponseDto
+            {
+                Id = x.CustomerId,
+                Name = x.CustomerName,
+                Email = x.CustomerEmail,
+                Phone = x.CustomerPhone,
+                Address = x.Address,
+                Vehicles = x.Vehicles
+                    .OrderBy(v => v.VehiclePlate)
+                    .Select(v => new VehicleResponse
+                    {
+                        VehiclePlate = v.VehiclePlate,
+                        Make = v.VehicleMake,
+                        Model = v.VehicleModel,
+                        VehicleType = v.VehicleType,
+                        ManufactureYear = v.VehicleYear
+                    })
+                    .ToList()
+            })
+            .ToListAsync();
+    }
+
     private static System.Linq.Expressions.Expression<Func<Customer, CustomerResponse>> MapCustomerResponse()
     {
         return customer => new CustomerResponse
