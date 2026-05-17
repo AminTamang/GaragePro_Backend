@@ -1,0 +1,6 @@
+bin/
+obj/
+.vs/
+*.user
+*.Backup.tmp
+appsettings.Development.json
