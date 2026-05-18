@@ -47,6 +47,22 @@ public class CustomerService : ICustomerService
             .FirstOrDefaultAsync();
     }
 
+    public async Task<IEnumerable<CustomerResponse>> SearchCustomersAsync(string? query)
+    {
+        var q = _context.Customers.Include(x => x.Vehicles).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            query = query.ToLower();
+            q = q.Where(x => 
+                x.CustomerId.ToString() == query ||
+                x.CustomerName.ToLower().Contains(query) ||
+                (x.CustomerPhone != null && x.CustomerPhone.Contains(query)) ||
+                x.Vehicles.Any(v => v.VehiclePlate.ToLower().Contains(query))
+            );
+        }
+        return await q.Select(MapCustomerResponse()).ToListAsync();
+    }
+
     public async Task<(bool Success, string Message, CustomerResponse? Data)> UpdateAsync(int id, UpdateCustomerRequest request)
     {
         var customer = await _context.Customers.FindAsync(id);

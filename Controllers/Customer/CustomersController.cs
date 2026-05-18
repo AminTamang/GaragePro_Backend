@@ -40,6 +40,13 @@ public class CustomersController : ControllerBase
         return Ok(ApiResponse.Ok("Customer details retrieved successfully.", data));
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Search([FromQuery] string? q)
+    {
+        var data = await _customerService.SearchCustomersAsync(q);
+        return Ok(ApiResponse.Ok("Customers retrieved successfully.", data));
+    }
+
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateCustomerRequest request)
     {
