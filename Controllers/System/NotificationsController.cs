@@ -1,10 +1,12 @@
 using GaragePro.Helpers;
 using GaragePro.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GaragePro.Controllers.System;
 
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/system/notifications")]
 public class NotificationsController : ControllerBase
 {

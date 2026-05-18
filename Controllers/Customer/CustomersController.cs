@@ -1,6 +1,7 @@
 using GaragePro.DTOs.Requests;
 using GaragePro.Helpers;
 using GaragePro.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GaragePro.Controllers.Customer;
@@ -29,6 +30,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpGet("{id:int}")]
+    [Authorize(Roles = "Customer")]
     public async Task<IActionResult> GetById(int id)
     {
         var data = await _customerService.GetByIdAsync(id);
@@ -41,6 +43,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Customer")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateCustomerRequest request)
     {
         var result = await _customerService.UpdateAsync(id, request);
@@ -55,6 +58,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost("{customerId:int}/vehicles")]
+    [Authorize(Roles = "Customer")]
     public async Task<IActionResult> AddVehicle(int customerId, [FromBody] AddVehicleRequest request)
     {
         var result = await _customerService.AddVehicleAsync(customerId, request);
@@ -69,6 +73,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPut("{customerId:int}/vehicles/{vehiclePlate}")]
+    [Authorize(Roles = "Customer")]
     public async Task<IActionResult> UpdateVehicle(int customerId, string vehiclePlate, [FromBody] UpdateVehicleRequest request)
     {
         var result = await _customerService.UpdateVehicleAsync(customerId, vehiclePlate, request);
@@ -78,5 +83,18 @@ public class CustomersController : ControllerBase
         }
 
         return Ok(ApiResponse.Ok(result.Message, result.Data));
+    }
+
+    [HttpGet("{id:int}/history")]
+    [Authorize(Roles = "Customer")]
+    public async Task<IActionResult> GetHistory(int id)
+    {
+        var data = await _customerService.GetCustomerHistoryAsync(id);
+        if (data is null)
+        {
+            return NotFound(ApiResponse.Fail("Customer not found."));
+        }
+
+        return Ok(ApiResponse.Ok("Customer history retrieved successfully.", data));
     }
 }

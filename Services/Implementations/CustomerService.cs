@@ -26,16 +26,59 @@ public class CustomerService : ICustomerService
 
         var customer = new Customer
         {
-            CustomerName = request.FullName,
-            CustomerEmail = request.Email,
-            CustomerPhone = request.PhoneNumber,
-            Address = request.Address
+            CustomerName = request.FullName.Trim(),
+            CustomerEmail = request.Email.Trim(),
+            CustomerPhone = request.PhoneNumber?.Trim(),
+            Address = request.Address?.Trim()
         };
 
         _context.Customers.Add(customer);
         await _context.SaveChangesAsync();
 
         return (true, "Customer registered successfully.", await GetByIdAsync(customer.CustomerId));
+    }
+
+    public async Task<(bool Success, string Message, CustomerResponse? Data)> RegisterWithVehicleAsync(StaffRegisterCustomerWithVehicleRequest request)
+    {
+        var emailExists = await _context.Customers.AnyAsync(x => x.CustomerEmail == request.Email);
+        if (emailExists)
+        {
+            return (false, "A customer with this email already exists.", null);
+        }
+
+        var vehicleExists = await _context.Vehicles.AnyAsync(x => x.VehiclePlate == request.VehiclePlate);
+        if (vehicleExists)
+        {
+            return (false, "Vehicle plate already exists.", null);
+        }
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var customer = new Customer
+        {
+            CustomerName = request.FullName.Trim(),
+            CustomerEmail = request.Email.Trim(),
+            CustomerPhone = request.PhoneNumber?.Trim(),
+            Address = request.Address?.Trim()
+        };
+
+        _context.Customers.Add(customer);
+        await _context.SaveChangesAsync();
+
+        _context.Vehicles.Add(new Vehicle
+        {
+            CustomerId = customer.CustomerId,
+            VehiclePlate = request.VehiclePlate.Trim(),
+            VehicleMake = request.Make.Trim(),
+            VehicleModel = request.Model.Trim(),
+            VehicleType = request.VehicleType?.Trim(),
+            VehicleYear = request.ManufactureYear.HasValue ? (short?)request.ManufactureYear.Value : null
+        });
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return (true, "Customer and vehicle registered successfully.", await GetByIdAsync(customer.CustomerId));
     }
 
     public async Task<CustomerResponse?> GetByIdAsync(int id)
@@ -47,6 +90,42 @@ public class CustomerService : ICustomerService
             .FirstOrDefaultAsync();
     }
 
+    public async Task<CustomerDetailResponse?> GetCustomerDetailAsync(int id)
+    {
+        var customer = await LoadCustomerAggregateAsync(id);
+        return customer is null ? null : MapCustomerDetail(customer);
+    }
+
+    public async Task<CustomerHistoryResponse?> GetCustomerHistoryAsync(int id)
+    {
+        var customer = await LoadCustomerAggregateAsync(id);
+        if (customer is null)
+        {
+            return null;
+        }
+
+        return new CustomerHistoryResponse
+        {
+            Customer = MapCustomerSummary(customer),
+            Orders = customer.Orders
+                .OrderByDescending(x => x.OrderDate)
+                .Select(MapOrderSummary)
+                .ToList(),
+            Invoices = customer.Invoices
+                .OrderByDescending(x => x.InvoiceDate)
+                .Select(MapInvoiceSummary)
+                .ToList(),
+            Appointments = customer.Appointments
+                .OrderByDescending(x => x.ApptDate)
+                .Select(x => MapAppointment(x, customer.CustomerName))
+                .ToList(),
+            Reviews = customer.Reviews
+                .OrderByDescending(x => x.ReviewDate)
+                .Select(x => MapReview(x, customer.CustomerName))
+                .ToList()
+        };
+    }
+
     public async Task<(bool Success, string Message, CustomerResponse? Data)> UpdateAsync(int id, UpdateCustomerRequest request)
     {
         var customer = await _context.Customers.FindAsync(id);
@@ -55,16 +134,17 @@ public class CustomerService : ICustomerService
             return (false, "Customer not found.", null);
         }
 
-        var emailExists = await _context.Customers.AnyAsync(x => x.CustomerEmail == request.Email && x.CustomerId != id);
+        var normalizedEmail = request.Email.Trim();
+        var emailExists = await _context.Customers.AnyAsync(x => x.CustomerEmail == normalizedEmail && x.CustomerId != id);
         if (emailExists)
         {
             return (false, "Another customer already uses this email.", null);
         }
 
-        customer.CustomerName = request.FullName;
-        customer.CustomerEmail = request.Email;
-        customer.CustomerPhone = request.PhoneNumber;
-        customer.Address = request.Address;
+        customer.CustomerName = request.FullName.Trim();
+        customer.CustomerEmail = normalizedEmail;
+        customer.CustomerPhone = request.PhoneNumber?.Trim();
+        customer.Address = request.Address?.Trim();
 
         await _context.SaveChangesAsync();
 
@@ -88,10 +168,10 @@ public class CustomerService : ICustomerService
         var vehicle = new Vehicle
         {
             CustomerId = customerId,
-            VehiclePlate = request.VehiclePlate,
-            VehicleMake = request.Make,
-            VehicleModel = request.Model,
-            VehicleType = request.VehicleType,
+            VehiclePlate = request.VehiclePlate.Trim(),
+            VehicleMake = request.Make.Trim(),
+            VehicleModel = request.Model.Trim(),
+            VehicleType = request.VehicleType?.Trim(),
             VehicleYear = request.ManufactureYear.HasValue ? (short?)request.ManufactureYear.Value : null
         };
 
@@ -109,14 +189,216 @@ public class CustomerService : ICustomerService
             return (false, "Vehicle not found for this customer.", null);
         }
 
-        vehicle.VehicleMake = request.Make;
-        vehicle.VehicleModel = request.Model;
-        vehicle.VehicleType = request.VehicleType;
+        vehicle.VehicleMake = request.Make.Trim();
+        vehicle.VehicleModel = request.Model.Trim();
+        vehicle.VehicleType = request.VehicleType?.Trim();
         vehicle.VehicleYear = request.ManufactureYear.HasValue ? (short?)request.ManufactureYear.Value : null;
 
         await _context.SaveChangesAsync();
 
         return (true, "Vehicle updated successfully.", MapVehicle(vehicle));
+    }
+
+    public async Task<List<CustomerSearchResponseDto>> SearchCustomersAsync(string keyword)
+    {
+        var searchText = keyword.Trim();
+        var customerId = int.TryParse(searchText, out var parsedId) ? parsedId : (int?)null;
+
+        return await _context.Customers
+            .Include(x => x.Vehicles)
+            .Where(x =>
+                EF.Functions.ILike(x.CustomerName, $"%{searchText}%") ||
+                EF.Functions.ILike(x.CustomerEmail, $"%{searchText}%") ||
+                (x.CustomerPhone != null && EF.Functions.ILike(x.CustomerPhone, $"%{searchText}%")) ||
+                (customerId.HasValue && x.CustomerId == customerId.Value) ||
+                x.Vehicles.Any(v => EF.Functions.ILike(v.VehiclePlate, $"%{searchText}%")))
+            .OrderBy(x => x.CustomerName)
+            .Select(x => new CustomerSearchResponseDto
+            {
+                Id = x.CustomerId,
+                Name = x.CustomerName,
+                Email = x.CustomerEmail,
+                Phone = x.CustomerPhone,
+                Address = x.Address,
+                Vehicles = x.Vehicles
+                    .OrderBy(v => v.VehiclePlate)
+                    .Select(v => new VehicleResponse
+                    {
+                        VehiclePlate = v.VehiclePlate,
+                        Make = v.VehicleMake,
+                        Model = v.VehicleModel,
+                        VehicleType = v.VehicleType,
+                        ManufactureYear = v.VehicleYear
+                    })
+                    .ToList()
+            })
+            .ToListAsync();
+    }
+
+    public async Task<List<CustomerReportItemResponse>> GetRegularCustomersAsync()
+    {
+        return await BuildCustomerReportQuery()
+            .Where(x => x.OrderCount >= 2 || x.InvoiceCount >= 2)
+            .OrderByDescending(x => x.OrderCount)
+            .ThenByDescending(x => x.TotalSpent)
+            .ToListAsync();
+    }
+
+    public async Task<List<CustomerReportItemResponse>> GetHighSpendersAsync()
+    {
+        return await BuildCustomerReportQuery()
+            .Where(x => x.TotalSpent > 5000m)
+            .OrderByDescending(x => x.TotalSpent)
+            .ThenBy(x => x.CustomerName)
+            .ToListAsync();
+    }
+
+    public async Task<List<CustomerReportItemResponse>> GetPendingCreditsAsync()
+    {
+        return await BuildCustomerReportQuery()
+            .Where(x => x.PendingCreditTotal > 0)
+            .OrderByDescending(x => x.PendingCreditTotal)
+            .ThenBy(x => x.CustomerName)
+            .ToListAsync();
+    }
+
+    private IQueryable<CustomerReportItemResponse> BuildCustomerReportQuery()
+    {
+        return _context.Customers.Select(customer => new CustomerReportItemResponse
+        {
+            CustomerId = customer.CustomerId,
+            CustomerName = customer.CustomerName,
+            CustomerEmail = customer.CustomerEmail,
+            CustomerPhone = customer.CustomerPhone,
+            OrderCount = customer.Orders.Count(),
+            InvoiceCount = customer.Invoices.Count(),
+            TotalSpent = customer.Invoices.Sum(invoice => (decimal?)invoice.InvoiceTotal) ?? 0m,
+            PendingCreditTotal = customer.Invoices.Where(invoice => !invoice.IsPaid).Sum(invoice => (decimal?)invoice.InvoiceTotal) ?? 0m,
+            LastPurchaseDate = customer.Invoices.Max(invoice => (DateTime?)invoice.InvoiceDate)
+        });
+    }
+
+    private async Task<Customer?> LoadCustomerAggregateAsync(int id)
+    {
+        return await _context.Customers
+            .Include(x => x.Vehicles)
+            .Include(x => x.Invoices)
+            .Include(x => x.Appointments)
+            .Include(x => x.Reviews)
+            .Include(x => x.UnavailablePartRequests)
+            .Include(x => x.Orders)
+                .ThenInclude(order => order.OrderParts)
+            .FirstOrDefaultAsync(x => x.CustomerId == id);
+    }
+
+    private static CustomerDetailResponse MapCustomerDetail(Customer customer)
+    {
+        return new CustomerDetailResponse
+        {
+            Customer = MapCustomerSummary(customer),
+            Vehicles = customer.Vehicles
+                .OrderBy(x => x.VehiclePlate)
+                .Select(MapVehicle)
+                .ToList(),
+            Invoices = customer.Invoices
+                .OrderByDescending(x => x.InvoiceDate)
+                .Select(MapInvoiceSummary)
+                .ToList(),
+            Orders = customer.Orders
+                .OrderByDescending(x => x.OrderDate)
+                .Select(MapOrderSummary)
+                .ToList(),
+            Appointments = customer.Appointments
+                .OrderByDescending(x => x.ApptDate)
+                .Select(x => MapAppointment(x, customer.CustomerName))
+                .ToList(),
+            Reviews = customer.Reviews
+                .OrderByDescending(x => x.ReviewDate)
+                .Select(x => MapReview(x, customer.CustomerName))
+                .ToList(),
+            UnavailablePartRequests = customer.UnavailablePartRequests
+                .OrderByDescending(x => x.CreatedAt)
+                .Select(x => new UnavailablePartRequestResponse
+                {
+                    UnavailablePartRequestId = x.UnavailablePartRequestId,
+                    CustomerId = x.CustomerId,
+                    CustomerName = customer.CustomerName,
+                    VehiclePlate = x.VehiclePlate,
+                    PartName = x.PartName,
+                    Description = x.Description,
+                    Status = x.Status,
+                    CreatedAt = x.CreatedAt
+                })
+                .ToList()
+        };
+    }
+
+    private static CustomerSummaryResponse MapCustomerSummary(Customer customer)
+    {
+        return new CustomerSummaryResponse
+        {
+            CustomerId = customer.CustomerId,
+            CustomerName = customer.CustomerName,
+            CustomerEmail = customer.CustomerEmail,
+            CustomerPhone = customer.CustomerPhone,
+            Address = customer.Address
+        };
+    }
+
+    private static CustomerOrderSummaryResponse MapOrderSummary(Order order)
+    {
+        return new CustomerOrderSummaryResponse
+        {
+            OrderId = order.OrderId,
+            OrderDate = order.OrderDate,
+            OrderStatus = order.OrderStatus,
+            VehiclePlate = order.VehiclePlate,
+            TotalAmount = order.OrderParts.Sum(x => x.LineTotal),
+            TotalItems = order.OrderParts.Sum(x => x.QtyOrdered)
+        };
+    }
+
+    private static CustomerInvoiceSummaryResponse MapInvoiceSummary(Invoice invoice)
+    {
+        return new CustomerInvoiceSummaryResponse
+        {
+            InvoiceId = invoice.InvoiceId,
+            InvoiceDate = invoice.InvoiceDate,
+            InvoiceTotal = invoice.InvoiceTotal,
+            DiscountPct = invoice.DiscountPct,
+            IsPaid = invoice.IsPaid,
+            DueDate = invoice.DueDate,
+            InvoiceEmailed = invoice.InvoiceEmailed
+        };
+    }
+
+    private static AppointmentResponse MapAppointment(Appointment appointment, string customerName)
+    {
+        return new AppointmentResponse
+        {
+            AppointmentId = appointment.AppointmentId,
+            CustomerId = appointment.CustomerId,
+            CustomerName = customerName,
+            VehiclePlate = appointment.VehiclePlate,
+            AppointmentDate = appointment.ApptDate,
+            Status = appointment.ApptStatus,
+            Notes = appointment.ApptNotes
+        };
+    }
+
+    private static ReviewResponse MapReview(Review review, string customerName)
+    {
+        return new ReviewResponse
+        {
+            ReviewId = review.ReviewId,
+            CustomerId = review.CustomerId,
+            CustomerName = customerName,
+            AppointmentId = review.AppointmentId,
+            VehiclePlate = review.VehiclePlate,
+            Rating = review.Rating,
+            Comment = review.Comment,
+            ReviewDate = review.ReviewDate
+        };
     }
 
     private static System.Linq.Expressions.Expression<Func<Customer, CustomerResponse>> MapCustomerResponse()

@@ -29,4 +29,6 @@ public class Vehicle
     public ICollection<Order> Orders { get; set; } = new List<Order>();
     public ICollection<Appointment> Appointments { get; set; } = new List<Appointment>();
     public ICollection<AiAlert> AiAlerts { get; set; } = new List<AiAlert>();
+    public ICollection<Review> Reviews { get; set; } = new List<Review>();
+    public ICollection<UnavailablePartRequest> UnavailablePartRequests { get; set; } = new List<UnavailablePartRequest>();
 }

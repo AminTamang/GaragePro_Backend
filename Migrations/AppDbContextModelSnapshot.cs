@@ -596,8 +596,14 @@ namespace GaragePro.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("ReviewId"));
 
+                    b.Property<int?>("AppointmentId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Comment")
                         .HasColumnType("text");
+
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer");
 
                     b.Property<byte>("Rating")
                         .HasColumnType("smallint");
@@ -605,7 +611,17 @@ namespace GaragePro.Migrations
                     b.Property<DateTime>("ReviewDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("VehiclePlate")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.HasKey("ReviewId");
+
+                    b.HasIndex("AppointmentId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("VehiclePlate");
 
                     b.ToTable("Reviews");
                 });
@@ -646,6 +662,47 @@ namespace GaragePro.Migrations
                         .IsUnique();
 
                     b.ToTable("Staffs");
+                });
+
+            modelBuilder.Entity("GaragePro.Models.UnavailablePartRequest", b =>
+                {
+                    b.Property<int>("UnavailablePartRequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("UnavailablePartRequestId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("PartName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("VehiclePlate")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("UnavailablePartRequestId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("VehiclePlate");
+
+                    b.ToTable("UnavailablePartRequests");
                 });
 
             modelBuilder.Entity("GaragePro.Models.Vehicle", b =>
@@ -863,7 +920,7 @@ namespace GaragePro.Migrations
             modelBuilder.Entity("GaragePro.Models.Appointment", b =>
                 {
                     b.HasOne("GaragePro.Models.Customer", "Customer")
-                        .WithMany()
+                        .WithMany("Appointments")
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.SetNull);
 
@@ -1092,6 +1149,48 @@ namespace GaragePro.Migrations
                     b.Navigation("Vendor");
                 });
 
+            modelBuilder.Entity("GaragePro.Models.Review", b =>
+                {
+                    b.HasOne("GaragePro.Models.Appointment", "Appointment")
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("GaragePro.Models.Customer", "Customer")
+                        .WithMany("Reviews")
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("GaragePro.Models.Vehicle", "Vehicle")
+                        .WithMany("Reviews")
+                        .HasForeignKey("VehiclePlate")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Appointment");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Vehicle");
+                });
+
+            modelBuilder.Entity("GaragePro.Models.UnavailablePartRequest", b =>
+                {
+                    b.HasOne("GaragePro.Models.Customer", "Customer")
+                        .WithMany("UnavailablePartRequests")
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GaragePro.Models.Vehicle", "Vehicle")
+                        .WithMany("UnavailablePartRequests")
+                        .HasForeignKey("VehiclePlate")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Vehicle");
+                });
+
             modelBuilder.Entity("GaragePro.Models.Vehicle", b =>
                 {
                     b.HasOne("GaragePro.Models.Customer", "Customer")
@@ -1171,9 +1270,15 @@ namespace GaragePro.Migrations
 
             modelBuilder.Entity("GaragePro.Models.Customer", b =>
                 {
+                    b.Navigation("Appointments");
+
                     b.Navigation("Invoices");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("Reviews");
+
+                    b.Navigation("UnavailablePartRequests");
 
                     b.Navigation("Vehicles");
                 });
@@ -1256,6 +1361,10 @@ namespace GaragePro.Migrations
                     b.Navigation("Appointments");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("Reviews");
+
+                    b.Navigation("UnavailablePartRequests");
                 });
 
             modelBuilder.Entity("GaragePro.Models.Vendor", b =>

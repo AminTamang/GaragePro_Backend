@@ -53,6 +53,8 @@ public class AuthService : IAuthService
             PhoneNumber = request.PhoneNumber
         };
 
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
         if (normalizedRole == "Customer")
         {
             var customer = new Customer
@@ -84,6 +86,7 @@ public class AuthService : IAuthService
         var result = await _userManager.CreateAsync(appUser, request.Password);
         if (!result.Succeeded)
         {
+            await transaction.RollbackAsync();
             return (false, "Registration failed.", null, result.Errors.Select(x => x.Description));
         }
 
@@ -93,6 +96,7 @@ public class AuthService : IAuthService
         }
 
         await _userManager.AddToRoleAsync(appUser, normalizedRole);
+        await transaction.CommitAsync();
 
         var authResponse = await BuildAuthResponseAsync(appUser);
         return (true, "User registered successfully.", authResponse, null);
@@ -131,10 +135,21 @@ public class AuthService : IAuthService
         {
             new(JwtRegisteredClaimNames.Sub, user.Id),
             new(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
+            new(ClaimTypes.Email, user.Email ?? string.Empty),
             new(ClaimTypes.Name, user.FullName),
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Role, role)
         };
+
+        if (user.CustomerId.HasValue)
+        {
+            claims.Add(new Claim("customerId", user.CustomerId.Value.ToString()));
+        }
+
+        if (user.StaffId.HasValue)
+        {
+            claims.Add(new Claim("staffId", user.StaffId.Value.ToString()));
+        }
 
         var jwtSettings = _configuration.GetSection("Jwt");
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings["Key"]!));

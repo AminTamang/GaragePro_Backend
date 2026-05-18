@@ -25,6 +25,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<OrderPartPurchaseAppt> OrderPartPurchaseAppts => Set<OrderPartPurchaseAppt>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<UnavailablePartRequest> UnavailablePartRequests => Set<UnavailablePartRequest>();
     public DbSet<OrderPartPurchaseApptReview> OrderPartPurchaseApptReviews => Set<OrderPartPurchaseApptReview>();
     public DbSet<AiAlert> AiAlerts => Set<AiAlert>();
     public DbSet<OrderPartPurchaseApptReviewAiAlert> OrderPartPurchaseApptReviewAiAlerts => Set<OrderPartPurchaseApptReviewAiAlert>();
@@ -45,6 +46,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         modelBuilder.Entity<Purchase>().HasKey(x => x.PurchaseId);
         modelBuilder.Entity<Appointment>().HasKey(x => x.AppointmentId);
         modelBuilder.Entity<Review>().HasKey(x => x.ReviewId);
+        modelBuilder.Entity<UnavailablePartRequest>().HasKey(x => x.UnavailablePartRequestId);
         modelBuilder.Entity<AiAlert>().HasKey(x => x.AiAlertId);
         modelBuilder.Entity<Notification>().HasKey(x => x.NotificationId);
 
@@ -153,7 +155,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
 
         modelBuilder.Entity<Appointment>()
             .HasOne(x => x.Customer)
-            .WithMany()
+            .WithMany(x => x.Appointments)
             .HasForeignKey(x => x.CustomerId)
             .OnDelete(DeleteBehavior.SetNull);
 
@@ -182,6 +184,36 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             .HasOne(x => x.Review)
             .WithMany(x => x.OrderPartPurchaseApptReviews)
             .HasForeignKey(x => x.ReviewId);
+
+        modelBuilder.Entity<Review>()
+            .HasOne(x => x.Customer)
+            .WithMany(x => x.Reviews)
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Review>()
+            .HasOne(x => x.Appointment)
+            .WithMany()
+            .HasForeignKey(x => x.AppointmentId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Review>()
+            .HasOne(x => x.Vehicle)
+            .WithMany(x => x.Reviews)
+            .HasForeignKey(x => x.VehiclePlate)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<UnavailablePartRequest>()
+            .HasOne(x => x.Customer)
+            .WithMany(x => x.UnavailablePartRequests)
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<UnavailablePartRequest>()
+            .HasOne(x => x.Vehicle)
+            .WithMany(x => x.UnavailablePartRequests)
+            .HasForeignKey(x => x.VehiclePlate)
+            .OnDelete(DeleteBehavior.SetNull);
 
         modelBuilder.Entity<AiAlert>()
             .HasOne(x => x.Customer)

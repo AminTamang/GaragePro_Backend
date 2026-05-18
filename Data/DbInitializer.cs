@@ -1,0 +1,547 @@
+using GaragePro.Models;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace GaragePro.Data;
+
+public static class DbInitializer
+{
+    private const string DemoPassword = "Password123!";
+
+    public static async Task SeedAsync(IServiceProvider services)
+    {
+        var context = services.GetRequiredService<AppDbContext>();
+        var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+
+        await EnsureRolesAsync(roleManager);
+
+        var admin = await GetOrCreateAdminAsync(context);
+        var staff = await GetOrCreateStaffAsync(context);
+        var vendors = await GetOrCreateVendorsAsync(context);
+        var customers = await GetOrCreateCustomersAsync(context);
+        var vehicles = await GetOrCreateVehiclesAsync(context, customers);
+        var parts = await GetOrCreatePartsAsync(context);
+
+        var loyaltySale = await GetOrCreateSaleGraphAsync(
+            context,
+            admin,
+            staff,
+            vendors[0],
+            customers[0],
+            vehicles[0],
+            new[]
+            {
+                (parts[0], 2),
+                (parts[2], 1)
+            },
+            DateTime.UtcNow.AddDays(-3),
+            isPaid: true,
+            invoiceEmailed: false);
+
+        await GetOrCreateSaleGraphAsync(
+            context,
+            admin,
+            staff,
+            vendors[1],
+            customers[0],
+            vehicles[0],
+            new[]
+            {
+                (parts[1], 2)
+            },
+            DateTime.UtcNow.AddDays(-1),
+            isPaid: true,
+            invoiceEmailed: false);
+
+        await GetOrCreateOverdueInvoiceAsync(
+            context,
+            admin,
+            staff,
+            vendors[1],
+            customers[1],
+            vehicles[1],
+            new[]
+            {
+                (parts[0], 1),
+                (parts[3], 4)
+            });
+
+        await GetOrCreatePurchaseAsync(context, vendors[2], parts);
+        var appointment = await GetOrCreateAppointmentAsync(context, customers[0], vehicles[0]);
+        await GetOrCreateReviewAsync(context, customers[0], vehicles[0], appointment);
+        await GetOrCreateUnavailablePartRequestAsync(context, customers[2], vehicles[2]);
+
+        await EnsureUserAsync(userManager, "admin@garagepro.local", "GaragePro Admin", "Admin", null, null);
+        await EnsureUserAsync(userManager, staff.StaffEmail, staff.StaffName, "Staff", null, staff.StaffId);
+
+        var customerForLogin = customers.FirstOrDefault(x => x.CustomerEmail == "customer.demo@garagepro.local")
+            ?? await GetOrCreateCustomerAsync(context, "Customer Demo", "customer.demo@garagepro.local", "9844444444", "Biratnagar");
+
+        if (!await context.Vehicles.AnyAsync(x => x.VehiclePlate == "BA-3-PA-9999"))
+        {
+            context.Vehicles.Add(new Vehicle
+            {
+                CustomerId = customerForLogin.CustomerId,
+                VehiclePlate = "BA-3-PA-9999",
+                VehicleMake = "Suzuki",
+                VehicleModel = "Swift",
+                VehicleType = "Car",
+                VehicleYear = 2021
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await EnsureUserAsync(userManager, customerForLogin.CustomerEmail, customerForLogin.CustomerName, "Customer", customerForLogin.CustomerId, null);
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task EnsureRolesAsync(RoleManager<IdentityRole> roleManager)
+    {
+        foreach (var role in new[] { "Admin", "Staff", "Customer" })
+        {
+            if (!await roleManager.RoleExistsAsync(role))
+            {
+                await roleManager.CreateAsync(new IdentityRole(role));
+            }
+        }
+    }
+
+    private static async Task EnsureUserAsync(
+        UserManager<ApplicationUser> userManager,
+        string email,
+        string fullName,
+        string role,
+        int? customerId,
+        int? staffId)
+    {
+        var user = await userManager.FindByEmailAsync(email);
+        if (user is null)
+        {
+            user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                FullName = fullName,
+                AppRole = role,
+                CustomerId = customerId,
+                StaffId = staffId,
+                EmailConfirmed = true
+            };
+
+            var result = await userManager.CreateAsync(user, DemoPassword);
+            if (!result.Succeeded)
+            {
+                throw new InvalidOperationException($"Failed to seed identity user '{email}': {string.Join(", ", result.Errors.Select(x => x.Description))}");
+            }
+        }
+        else
+        {
+            user.FullName = fullName;
+            user.AppRole = role;
+            user.CustomerId = customerId;
+            user.StaffId = staffId;
+            user.EmailConfirmed = true;
+            await userManager.UpdateAsync(user);
+        }
+
+        if (!await userManager.IsInRoleAsync(user, role))
+        {
+            var existingRoles = await userManager.GetRolesAsync(user);
+            if (existingRoles.Count > 0)
+            {
+                await userManager.RemoveFromRolesAsync(user, existingRoles);
+            }
+
+            await userManager.AddToRoleAsync(user, role);
+        }
+    }
+
+    private static async Task<Admin> GetOrCreateAdminAsync(AppDbContext context)
+    {
+        var admin = await context.Admins.FirstOrDefaultAsync(x => x.AdminName == "System Admin");
+        if (admin is not null)
+        {
+            return admin;
+        }
+
+        admin = new Admin { AdminName = "System Admin" };
+        context.Admins.Add(admin);
+        await context.SaveChangesAsync();
+        return admin;
+    }
+
+    private static async Task<Staff> GetOrCreateStaffAsync(AppDbContext context)
+    {
+        var staff = await context.Staffs.FirstOrDefaultAsync(x => x.StaffEmail == "amin.staff@example.com");
+        if (staff is not null)
+        {
+            return staff;
+        }
+
+        staff = new Staff
+        {
+            StaffName = "Amin Tamang",
+            StaffEmail = "amin.staff@example.com",
+            StaffPhone = "9800000100",
+            StaffRole = "Staff"
+        };
+
+        context.Staffs.Add(staff);
+        await context.SaveChangesAsync();
+        return staff;
+    }
+
+    private static async Task<List<Vendor>> GetOrCreateVendorsAsync(AppDbContext context)
+    {
+        var vendorSeeds = new[]
+        {
+            new Vendor { VendorName = "Auto Parts Nepal", VendorPhone = "9800000001", VendorEmail = "vendor1@example.com", Address = "Kathmandu" },
+            new Vendor { VendorName = "Garage Supply House", VendorPhone = "9800000002", VendorEmail = "vendor2@example.com", Address = "Lalitpur" },
+            new Vendor { VendorName = "Reliable Motor Spares", VendorPhone = "9800000003", VendorEmail = "vendor3@example.com", Address = "Bhaktapur" }
+        };
+
+        var vendors = new List<Vendor>();
+        foreach (var seed in vendorSeeds)
+        {
+            var vendor = await context.Vendors.FirstOrDefaultAsync(x => x.VendorName == seed.VendorName);
+            if (vendor is null)
+            {
+                vendor = seed;
+                context.Vendors.Add(vendor);
+                await context.SaveChangesAsync();
+            }
+
+            vendors.Add(vendor);
+        }
+
+        return vendors;
+    }
+
+    private static async Task<List<Customer>> GetOrCreateCustomersAsync(AppDbContext context)
+    {
+        var customers = new List<Customer>
+        {
+            await GetOrCreateCustomerAsync(context, "Amit Sharma", "amit.sharma@example.com", "9811111111", "Kathmandu"),
+            await GetOrCreateCustomerAsync(context, "Nisha Rai", "nisha.rai@example.com", "9822222222", "Pokhara"),
+            await GetOrCreateCustomerAsync(context, "Prakash Gurung", "prakash.gurung@example.com", "9833333333", "Butwal")
+        };
+
+        return customers;
+    }
+
+    private static async Task<Customer> GetOrCreateCustomerAsync(AppDbContext context, string name, string email, string? phone, string? address)
+    {
+        var customer = await context.Customers.FirstOrDefaultAsync(x => x.CustomerEmail == email);
+        if (customer is not null)
+        {
+            return customer;
+        }
+
+        customer = new Customer
+        {
+            CustomerName = name,
+            CustomerEmail = email,
+            CustomerPhone = phone,
+            Address = address
+        };
+
+        context.Customers.Add(customer);
+        await context.SaveChangesAsync();
+        return customer;
+    }
+
+    private static async Task<List<Vehicle>> GetOrCreateVehiclesAsync(AppDbContext context, IReadOnlyList<Customer> customers)
+    {
+        var vehicleSeeds = new[]
+        {
+            new Vehicle { VehiclePlate = "BA-2-PA-1234", CustomerId = customers[0].CustomerId, VehicleMake = "Toyota", VehicleModel = "Yaris", VehicleType = "Car", VehicleYear = 2018 },
+            new Vehicle { VehiclePlate = "LU-4-PA-4321", CustomerId = customers[1].CustomerId, VehicleMake = "Honda", VehicleModel = "Shine", VehicleType = "Bike", VehicleYear = 2020 },
+            new Vehicle { VehiclePlate = "GA-1-CHA-5678", CustomerId = customers[2].CustomerId, VehicleMake = "Mahindra", VehicleModel = "Bolero", VehicleType = "Jeep", VehicleYear = 2017 }
+        };
+
+        var vehicles = new List<Vehicle>();
+        foreach (var seed in vehicleSeeds)
+        {
+            var vehicle = await context.Vehicles.FirstOrDefaultAsync(x => x.VehiclePlate == seed.VehiclePlate);
+            if (vehicle is null)
+            {
+                vehicle = seed;
+                context.Vehicles.Add(vehicle);
+                await context.SaveChangesAsync();
+            }
+
+            vehicles.Add(vehicle);
+        }
+
+        return vehicles;
+    }
+
+    private static async Task<List<Part>> GetOrCreatePartsAsync(AppDbContext context)
+    {
+        var partSeeds = new[]
+        {
+            new Part { PartName = "Brake Pad Set", PartSku = "BP-1001", PartCategory = "Brakes", PartUnitPrice = 2500m, PartStockQty = 6 },
+            new Part { PartName = "Engine Oil Filter", PartSku = "EOF-2001", PartCategory = "Engine", PartUnitPrice = 700m, PartStockQty = 25 },
+            new Part { PartName = "Clutch Plate", PartSku = "CP-3001", PartCategory = "Transmission", PartUnitPrice = 3100m, PartStockQty = 14 },
+            new Part { PartName = "Spark Plug", PartSku = "SP-4001", PartCategory = "Ignition", PartUnitPrice = 450m, PartStockQty = 40 }
+        };
+
+        var parts = new List<Part>();
+        foreach (var seed in partSeeds)
+        {
+            var part = await context.Parts.FirstOrDefaultAsync(x => x.PartSku == seed.PartSku);
+            if (part is null)
+            {
+                part = seed;
+                context.Parts.Add(part);
+                await context.SaveChangesAsync();
+            }
+
+            parts.Add(part);
+        }
+
+        return parts;
+    }
+
+    private static async Task<(Order Order, Invoice Invoice)> GetOrCreateSaleGraphAsync(
+        AppDbContext context,
+        Admin admin,
+        Staff staff,
+        Vendor vendor,
+        Customer customer,
+        Vehicle vehicle,
+        IEnumerable<(Part Part, int Quantity)> items,
+        DateTime orderDate,
+        bool isPaid,
+        bool invoiceEmailed)
+    {
+        var itemList = items.ToList();
+        var totalQuantity = itemList.Sum(x => x.Quantity);
+        var subtotal = itemList.Sum(x => x.Part.PartUnitPrice * x.Quantity);
+        var discountPct = subtotal > 5000m ? 10m : 0m;
+        var finalTotal = subtotal - (subtotal * discountPct / 100m);
+
+        var existingInvoice = await context.Invoices.FirstOrDefaultAsync(x =>
+            x.CustomerId == customer.CustomerId &&
+            x.StaffId == staff.StaffId &&
+            x.InvoiceTotal == finalTotal &&
+            x.InvoiceDate.Date == orderDate.Date);
+
+        if (existingInvoice is not null)
+        {
+            var existingOrder = await context.Orders.FirstAsync(x =>
+                x.CustomerId == customer.CustomerId &&
+                x.VehiclePlate == vehicle.VehiclePlate &&
+                x.StaffId == staff.StaffId &&
+                x.OrderDate.Date == orderDate.Date);
+
+            return (existingOrder, existingInvoice);
+        }
+
+        var order = new Order
+        {
+            OrderDate = orderDate,
+            OrderStatus = "Completed",
+            CustomerId = customer.CustomerId,
+            VehiclePlate = vehicle.VehiclePlate,
+            StaffId = staff.StaffId,
+            AdminId = admin.AdminId,
+            VendorId = vendor.VendorId
+        };
+
+        context.Orders.Add(order);
+        await context.SaveChangesAsync();
+
+        foreach (var (part, quantity) in itemList)
+        {
+            context.OrderParts.Add(new OrderPart
+            {
+                OrderId = order.OrderId,
+                PartId = part.PartId,
+                QtyOrdered = quantity,
+                LineTotal = part.PartUnitPrice * quantity
+            });
+        }
+
+        var invoice = new Invoice
+        {
+            InvoiceDate = orderDate.AddHours(2),
+            InvoiceTotal = finalTotal,
+            InvoiceEmailed = invoiceEmailed,
+            DiscountPct = discountPct,
+            IsPaid = isPaid,
+            DueDate = isPaid ? null : orderDate.AddDays(30),
+            CustomerId = customer.CustomerId,
+            StaffId = staff.StaffId
+        };
+
+        context.Invoices.Add(invoice);
+        await context.SaveChangesAsync();
+
+        foreach (var (part, _) in itemList)
+        {
+            context.OrderPartInvoices.Add(new OrderPartInvoice
+            {
+                OrderId = order.OrderId,
+                PartId = part.PartId,
+                InvoiceId = invoice.InvoiceId
+            });
+        }
+
+        await context.SaveChangesAsync();
+        return (order, invoice);
+    }
+
+    private static async Task GetOrCreateOverdueInvoiceAsync(
+        AppDbContext context,
+        Admin admin,
+        Staff staff,
+        Vendor vendor,
+        Customer customer,
+        Vehicle vehicle,
+        IEnumerable<(Part Part, int Quantity)> items)
+    {
+        var existing = await context.Invoices.FirstOrDefaultAsync(x =>
+            x.CustomerId == customer.CustomerId &&
+            !x.IsPaid &&
+            x.DueDate.HasValue &&
+            x.DueDate.Value.Date < DateTime.UtcNow.Date &&
+            x.InvoiceTotal == 4300m);
+
+        if (existing is not null)
+        {
+            return;
+        }
+
+        var graph = await GetOrCreateSaleGraphAsync(
+            context,
+            admin,
+            staff,
+            vendor,
+            customer,
+            vehicle,
+            items,
+            DateTime.UtcNow.AddDays(-40),
+            isPaid: false,
+            invoiceEmailed: false);
+
+        graph.Invoice.DueDate = DateTime.UtcNow.AddDays(-5);
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task GetOrCreatePurchaseAsync(AppDbContext context, Vendor vendor, IReadOnlyList<Part> parts)
+    {
+        var purchaseExists = await context.Purchases.AnyAsync(x =>
+            x.VendorId == vendor.VendorId &&
+            x.PurchaseTotal == 15000m);
+
+        if (purchaseExists)
+        {
+            return;
+        }
+
+        var purchase = new Purchase
+        {
+            PurchaseDate = DateTime.UtcNow.AddDays(-10),
+            PurchaseTotal = 15000m,
+            VendorId = vendor.VendorId
+        };
+
+        context.Purchases.Add(purchase);
+        await context.SaveChangesAsync();
+
+        var invoiceLink = await context.OrderPartInvoices.OrderBy(x => x.InvoiceId).FirstOrDefaultAsync();
+        if (invoiceLink is not null)
+        {
+            context.OrderPartPurchases.Add(new OrderPartPurchase
+            {
+                OrderId = invoiceLink.OrderId,
+                PartId = invoiceLink.PartId,
+                InvoiceId = invoiceLink.InvoiceId,
+                PurchaseId = purchase.PurchaseId
+            });
+        }
+
+        if (parts[0].PartStockQty < 8)
+        {
+            parts[0].PartStockQty = 8;
+        }
+
+        parts[1].PartStockQty = Math.Max(parts[1].PartStockQty, 25);
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task<Appointment> GetOrCreateAppointmentAsync(AppDbContext context, Customer customer, Vehicle vehicle)
+    {
+        var appointment = await context.Appointments.FirstOrDefaultAsync(x =>
+            x.CustomerId == customer.CustomerId &&
+            x.VehiclePlate == vehicle.VehiclePlate);
+
+        if (appointment is not null)
+        {
+            return appointment;
+        }
+
+        appointment = new Appointment
+        {
+            CustomerId = customer.CustomerId,
+            VehiclePlate = vehicle.VehiclePlate,
+            ApptDate = DateTime.UtcNow.AddDays(2),
+            ApptStatus = "Scheduled",
+            ApptNotes = "Routine maintenance and inspection"
+        };
+
+        context.Appointments.Add(appointment);
+        await context.SaveChangesAsync();
+        return appointment;
+    }
+
+    private static async Task GetOrCreateReviewAsync(AppDbContext context, Customer customer, Vehicle vehicle, Appointment appointment)
+    {
+        var reviewExists = await context.Reviews.AnyAsync(x =>
+            x.CustomerId == customer.CustomerId &&
+            x.AppointmentId == appointment.AppointmentId);
+
+        if (reviewExists)
+        {
+            return;
+        }
+
+        context.Reviews.Add(new Review
+        {
+            CustomerId = customer.CustomerId,
+            AppointmentId = appointment.AppointmentId,
+            VehiclePlate = vehicle.VehiclePlate,
+            Rating = 5,
+            Comment = "Quick service and helpful staff.",
+            ReviewDate = DateTime.UtcNow.AddDays(-1)
+        });
+
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task GetOrCreateUnavailablePartRequestAsync(AppDbContext context, Customer customer, Vehicle vehicle)
+    {
+        var exists = await context.UnavailablePartRequests.AnyAsync(x =>
+            x.CustomerId == customer.CustomerId &&
+            x.PartName == "Alloy Wheel");
+
+        if (exists)
+        {
+            return;
+        }
+
+        context.UnavailablePartRequests.Add(new UnavailablePartRequest
+        {
+            CustomerId = customer.CustomerId,
+            VehiclePlate = vehicle.VehiclePlate,
+            PartName = "Alloy Wheel",
+            Description = "Need a matching alloy wheel for current vehicle setup.",
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow.AddDays(-2)
+        });
+
+        await context.SaveChangesAsync();
+    }
+}
