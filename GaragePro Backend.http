@@ -1,0 +1,6 @@
+@GaragePro_Backend_HostAddress = http://localhost:5244
+
+GET {{GaragePro_Backend_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
