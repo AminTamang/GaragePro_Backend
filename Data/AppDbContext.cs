@@ -30,6 +30,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<OrderPartPurchaseApptReviewAiAlert> OrderPartPurchaseApptReviewAiAlerts => Set<OrderPartPurchaseApptReviewAiAlert>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OrderPartPurchaseApptReviewAiAlertNotification> OrderPartPurchaseApptReviewAiAlertNotifications => Set<OrderPartPurchaseApptReviewAiAlertNotification>();
+    public DbSet<UnavailablePartRequest> UnavailablePartRequests => Set<UnavailablePartRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -47,6 +48,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         modelBuilder.Entity<Review>().HasKey(x => x.ReviewId);
         modelBuilder.Entity<AiAlert>().HasKey(x => x.AiAlertId);
         modelBuilder.Entity<Notification>().HasKey(x => x.NotificationId);
+        modelBuilder.Entity<UnavailablePartRequest>().HasKey(x => x.RequestId);
 
         modelBuilder.Entity<Staff>().HasIndex(x => x.StaffEmail).IsUnique();
         modelBuilder.Entity<Customer>().HasIndex(x => x.CustomerEmail).IsUnique();
@@ -156,6 +158,18 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             .WithMany()
             .HasForeignKey(x => x.CustomerId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<Review>()
+            .HasOne(x => x.Customer)
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<UnavailablePartRequest>()
+            .HasOne(x => x.Customer)
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<Appointment>()
             .HasOne(x => x.Vehicle)
