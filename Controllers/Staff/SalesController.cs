@@ -19,6 +19,13 @@ public class SalesController : ControllerBase
         _salesService = salesService;
     }
 
+    [HttpGet]
+    public async Task<IActionResult> GetHistory([FromQuery] PagedQuery query)
+    {
+        var data = await _salesService.GetSalesHistoryAsync(query);
+        return Ok(ApiResponse.Ok("Sales history retrieved successfully.", data));
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateSaleRequest request)
     {

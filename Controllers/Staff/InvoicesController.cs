@@ -1,4 +1,5 @@
 using GaragePro.DTOs.Requests;
+using GaragePro.Helpers;
 using GaragePro.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
@@ -15,6 +16,22 @@ public class InvoicesController : ControllerBase
     public InvoicesController(IInvoiceService invoiceService)
     {
         _invoiceService = invoiceService;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll([FromQuery] PagedQuery query)
+    {
+        var data = await _invoiceService.GetInvoicesAsync(query);
+        return Ok(ApiResponse.Ok("Invoices retrieved successfully.", data));
+    }
+
+    [HttpGet("{invoiceId:int}")]
+    public async Task<IActionResult> GetById(int invoiceId)
+    {
+        var data = await _invoiceService.GetByIdAsync(invoiceId);
+        return data is null
+            ? NotFound(ApiResponse.Fail("Invoice not found."))
+            : Ok(ApiResponse.Ok("Invoice retrieved successfully.", data));
     }
 
     [HttpPost("{invoiceId:int}/email")]

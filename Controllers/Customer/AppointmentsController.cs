@@ -57,4 +57,16 @@ public class AppointmentsController : ControllerBase
 
         return Ok(ApiResponse.Ok(result.Message, result.Data));
     }
+
+    [HttpPatch("{id:int}")]
+    public async Task<IActionResult> Patch(int id, [FromBody] UpdateAppointmentStatusRequest request)
+    {
+        var result = await _appointmentService.PatchAsync(id, request);
+        if (!result.Success)
+        {
+            return NotFound(ApiResponse.Fail(result.Message));
+        }
+
+        return Ok(ApiResponse.Ok(result.Message, result.Data));
+    }
 }

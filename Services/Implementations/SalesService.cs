@@ -1,6 +1,7 @@
 using GaragePro.Data;
 using GaragePro.DTOs.Requests;
 using GaragePro.DTOs.Responses;
+using GaragePro.Helpers;
 using GaragePro.Models;
 using GaragePro.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -13,10 +14,79 @@ public class SalesService : ISalesService
     private const decimal LoyaltyDiscountPct = 10m;
 
     private readonly AppDbContext _context;
+    private readonly IStockMovementService _stockMovementService;
 
-    public SalesService(AppDbContext context)
+    public SalesService(AppDbContext context, IStockMovementService stockMovementService)
     {
         _context = context;
+        _stockMovementService = stockMovementService;
+    }
+
+    public async Task<PagedResult<SaleListItemResponse>> GetSalesHistoryAsync(PagedQuery query)
+    {
+        var page = query.SafePage;
+        var pageSize = query.SafePageSize;
+
+        var source = _context.Invoices
+            .Include(x => x.Customer)
+            .Include(x => x.Staff)
+            .Include(x => x.OrderPartInvoices)
+            .ThenInclude(x => x.OrderPart!)
+            .ThenInclude(x => x.Order)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLowerInvariant();
+            source = source.Where(x =>
+                x.InvoiceId.ToString().Contains(term) ||
+                (x.Customer != null && x.Customer.CustomerName.ToLower().Contains(term)) ||
+                x.OrderPartInvoices.Any(opi => opi.OrderPart != null && opi.OrderPart.Order != null &&
+                    opi.OrderPart.Order.VehiclePlate.ToLower().Contains(term)));
+        }
+
+        source = (query.SortBy?.ToLowerInvariant()) switch
+        {
+            "customer" => query.SortAscending
+                ? source.OrderBy(x => x.Customer!.CustomerName)
+                : source.OrderByDescending(x => x.Customer!.CustomerName),
+            "total" => query.SortAscending
+                ? source.OrderBy(x => x.InvoiceTotal)
+                : source.OrderByDescending(x => x.InvoiceTotal),
+            _ => query.SortAscending
+                ? source.OrderBy(x => x.InvoiceDate)
+                : source.OrderByDescending(x => x.InvoiceDate)
+        };
+
+        var totalCount = await source.CountAsync();
+        var items = await source
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new SaleListItemResponse
+            {
+                OrderId = x.OrderPartInvoices.Select(opi => opi.OrderId).FirstOrDefault(),
+                InvoiceId = x.InvoiceId,
+                CustomerId = x.CustomerId ?? 0,
+                CustomerName = x.Customer != null ? x.Customer.CustomerName : string.Empty,
+                VehiclePlate = x.OrderPartInvoices
+                    .Where(opi => opi.OrderPart != null && opi.OrderPart.Order != null)
+                    .Select(opi => opi.OrderPart!.Order!.VehiclePlate)
+                    .FirstOrDefault() ?? string.Empty,
+                StaffName = x.Staff != null ? x.Staff.StaffName : string.Empty,
+                FinalTotal = x.InvoiceTotal,
+                DiscountPct = x.DiscountPct,
+                IsPaid = x.IsPaid,
+                InvoiceDate = x.InvoiceDate
+            })
+            .ToListAsync();
+
+        return new PagedResult<SaleListItemResponse>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
     }
 
     public async Task<(bool Success, string Message, SaleResponse? Data)> CreateSaleAsync(CreateSaleRequest request, string? staffEmail)
@@ -111,6 +181,13 @@ public class SalesService : ISalesService
             });
 
             part.PartStockQty -= item.Quantity;
+            await _stockMovementService.RecordMovementAsync(
+                part.PartId,
+                "Sale",
+                -item.Quantity,
+                part.PartStockQty,
+                order.OrderId,
+                $"Sale order #{order.OrderId}");
 
             saleItems.Add(new SaleItemResponse
             {

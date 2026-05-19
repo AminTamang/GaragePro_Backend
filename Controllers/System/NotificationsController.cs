@@ -32,9 +32,29 @@ public class NotificationsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] PagedQuery? query)
     {
+        if (query is not null && (query.Page > 0 || !string.IsNullOrWhiteSpace(query.Search)))
+        {
+            var paged = await _notificationService.GetPagedAsync(query, "Admin", null);
+            return Ok(ApiResponse.Ok("Notifications retrieved successfully.", paged));
+        }
+
         var data = await _notificationService.GetAllAsync();
         return Ok(ApiResponse.Ok("Notifications retrieved successfully.", data));
+    }
+
+    [HttpPatch("{id:int}/read")]
+    public async Task<IActionResult> MarkRead(int id)
+    {
+        var result = await _notificationService.MarkReadAsync(id, "Admin", null);
+        return result.Success ? Ok(ApiResponse.Ok(result.Message)) : NotFound(ApiResponse.Fail(result.Message));
+    }
+
+    [HttpPatch("{id:int}/acknowledge")]
+    public async Task<IActionResult> Acknowledge(int id)
+    {
+        var result = await _notificationService.AcknowledgeAsync(id, "Admin", null);
+        return result.Success ? Ok(ApiResponse.Ok(result.Message)) : NotFound(ApiResponse.Fail(result.Message));
     }
 }

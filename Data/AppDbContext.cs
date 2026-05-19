@@ -30,6 +30,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AiAlert> AiAlerts => Set<AiAlert>();
     public DbSet<OrderPartPurchaseApptReviewAiAlert> OrderPartPurchaseApptReviewAiAlerts => Set<OrderPartPurchaseApptReviewAiAlert>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<OrderPartPurchaseApptReviewAiAlertNotification> OrderPartPurchaseApptReviewAiAlertNotifications => Set<OrderPartPurchaseApptReviewAiAlertNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -49,6 +50,13 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         modelBuilder.Entity<UnavailablePartRequest>().HasKey(x => x.UnavailablePartRequestId);
         modelBuilder.Entity<AiAlert>().HasKey(x => x.AiAlertId);
         modelBuilder.Entity<Notification>().HasKey(x => x.NotificationId);
+        modelBuilder.Entity<StockMovement>().HasKey(x => x.StockMovementId);
+
+        modelBuilder.Entity<StockMovement>()
+            .HasOne(x => x.Part)
+            .WithMany()
+            .HasForeignKey(x => x.PartId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<Staff>().HasIndex(x => x.StaffEmail).IsUnique();
         modelBuilder.Entity<Customer>().HasIndex(x => x.CustomerEmail).IsUnique();

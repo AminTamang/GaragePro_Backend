@@ -17,4 +17,5 @@ public interface ICustomerService
     Task<List<CustomerReportItemResponse>> GetRegularCustomersAsync();
     Task<List<CustomerReportItemResponse>> GetHighSpendersAsync();
     Task<List<CustomerReportItemResponse>> GetPendingCreditsAsync();
+    Task<List<LoyaltyOfferResponse>> GetLoyaltyOffersAsync();
 }

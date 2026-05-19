@@ -27,4 +27,21 @@ public class RegisterRequest
     [Phone]
     [StringLength(15)]
     public string? PhoneNumber { get; set; }
+
+    [StringLength(200)]
+    public string? Address { get; set; }
+
+    [StringLength(20)]
+    public string? VehiclePlate { get; set; }
+
+    [StringLength(50)]
+    public string? Make { get; set; }
+
+    [StringLength(50)]
+    public string? Model { get; set; }
+
+    [StringLength(50)]
+    public string? VehicleType { get; set; }
+
+    public int? ManufactureYear { get; set; }
 }

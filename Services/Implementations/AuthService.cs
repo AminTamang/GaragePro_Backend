@@ -169,6 +169,8 @@ public class AuthService : IAuthService
             FullName = user.FullName,
             Email = user.Email ?? string.Empty,
             Role = role,
+            CustomerId = user.CustomerId,
+            StaffId = user.StaffId,
             Token = new JwtSecurityTokenHandler().WriteToken(token),
             ExpiresAtUtc = expires
         };

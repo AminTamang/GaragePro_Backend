@@ -12,6 +12,8 @@ public class Notification
 
     public string NotifMessage { get; set; } = string.Empty;
     public bool NotifSent { get; set; }
+    public bool IsRead { get; set; }
+    public DateTime? AcknowledgedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public int? CustomerId { get; set; }

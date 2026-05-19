@@ -11,6 +11,10 @@ public class Appointment
     public string? ApptStatus { get; set; }
 
     public string? ApptNotes { get; set; }
+
+    [StringLength(60)]
+    public string? ServiceType { get; set; }
+
     public int? CustomerId { get; set; }
 
     [StringLength(20)]

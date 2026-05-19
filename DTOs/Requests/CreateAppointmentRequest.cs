@@ -14,6 +14,9 @@ public class CreateAppointmentRequest
     [Required]
     public DateTime AppointmentDate { get; set; }
 
+    [StringLength(60)]
+    public string? ServiceType { get; set; }
+
     [StringLength(20)]
     public string? Status { get; set; }
 

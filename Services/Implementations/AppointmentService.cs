@@ -3,6 +3,7 @@ using GaragePro.DTOs.Requests;
 using GaragePro.DTOs.Responses;
 using GaragePro.Models;
 using GaragePro.Services.Interfaces;
+using GaragePro.Helpers;
 using Microsoft.EntityFrameworkCore;
 
 namespace GaragePro.Services.Implementations;
@@ -62,6 +63,7 @@ public class AppointmentService : IAppointmentService
             VehiclePlate = request.VehiclePlate,
             ApptDate = request.AppointmentDate,
             ApptStatus = string.IsNullOrWhiteSpace(request.Status) ? "Scheduled" : request.Status.Trim(),
+            ServiceType = request.ServiceType?.Trim(),
             ApptNotes = request.Notes?.Trim()
         };
 
@@ -88,6 +90,38 @@ public class AppointmentService : IAppointmentService
         return (true, "Appointment updated successfully.", await GetByIdAsync(id));
     }
 
+    public async Task<(bool Success, string Message, AppointmentResponse? Data)> PatchAsync(int id, UpdateAppointmentStatusRequest request)
+    {
+        var appointment = await _context.Appointments.FindAsync(id);
+        if (appointment is null)
+        {
+            return (false, "Appointment not found.", null);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Status))
+        {
+            appointment.ApptStatus = request.Status.Trim();
+        }
+
+        if (request.AppointmentDate.HasValue)
+        {
+            appointment.ApptDate = request.AppointmentDate.Value;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.ServiceType))
+        {
+            appointment.ServiceType = request.ServiceType.Trim();
+        }
+
+        if (request.Notes is not null)
+        {
+            appointment.ApptNotes = request.Notes.Trim();
+        }
+
+        await _context.SaveChangesAsync();
+        return (true, "Appointment updated successfully.", await GetByIdAsync(id));
+    }
+
     private static System.Linq.Expressions.Expression<Func<Appointment, AppointmentResponse>> MapAppointmentResponse()
     {
         return appointment => new AppointmentResponse
@@ -98,6 +132,7 @@ public class AppointmentService : IAppointmentService
             VehiclePlate = appointment.VehiclePlate,
             AppointmentDate = appointment.ApptDate,
             Status = appointment.ApptStatus,
+            ServiceType = appointment.ServiceType,
             Notes = appointment.ApptNotes
         };
     }

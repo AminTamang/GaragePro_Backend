@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace GaragePro.Controllers.Staff;
 
 [ApiController]
-[Authorize(Roles = "Staff")]
+[Authorize(Roles = "Admin,Staff")]
 [Route("api/staff/customers")]
 public class CustomersController : ControllerBase
 {

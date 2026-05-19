@@ -262,6 +262,36 @@ public class CustomerService : ICustomerService
             .ToListAsync();
     }
 
+    public async Task<List<LoyaltyOfferResponse>> GetLoyaltyOffersAsync()
+    {
+        var highSpenderCount = await BuildCustomerReportQuery()
+            .CountAsync(x => x.TotalSpent > 5000m);
+        var regularCount = await BuildCustomerReportQuery()
+            .CountAsync(x => x.OrderCount >= 2 || x.InvoiceCount >= 2);
+
+        var validUntil = DateTime.UtcNow.Date.AddMonths(1).AddDays(-1);
+
+        return new List<LoyaltyOfferResponse>
+        {
+            new()
+            {
+                Offer = "High-Spender Service Discount",
+                Discount = "10%",
+                Eligibility = $"{highSpenderCount} customers over Rs. 5,000 spend",
+                Status = highSpenderCount > 0 ? "Active" : "No eligible customers",
+                ValidUntil = validUntil
+            },
+            new()
+            {
+                Offer = "Regular Customer Free Inspection",
+                Discount = "100%",
+                Eligibility = $"{regularCount} customers with 2+ visits or invoices",
+                Status = regularCount > 0 ? "Active" : "No eligible customers",
+                ValidUntil = validUntil
+            }
+        };
+    }
+
     private IQueryable<CustomerReportItemResponse> BuildCustomerReportQuery()
     {
         return _context.Customers.Select(customer => new CustomerReportItemResponse

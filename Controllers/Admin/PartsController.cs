@@ -19,10 +19,29 @@ public class PartsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] PagedQuery? query)
     {
+        if (query is not null && (query.Page > 0 || !string.IsNullOrWhiteSpace(query.Search) || !string.IsNullOrWhiteSpace(query.SortBy)))
+        {
+            var paged = await _partService.GetPagedAsync(query);
+            return Ok(ApiResponse.Ok("Parts retrieved successfully.", paged));
+        }
+
         var data = await _partService.GetAllAsync();
         return Ok(ApiResponse.Ok("Parts retrieved successfully.", data));
+    }
+
+    [HttpGet("{id:int}/stock-history")]
+    public async Task<IActionResult> GetStockHistory(int id, [FromQuery] PagedQuery query, [FromServices] IStockMovementService stockMovementService)
+    {
+        var part = await _partService.GetByIdAsync(id);
+        if (part is null)
+        {
+            return NotFound(ApiResponse.Fail("Part not found."));
+        }
+
+        var data = await stockMovementService.GetByPartIdAsync(id, query);
+        return Ok(ApiResponse.Ok("Stock history retrieved successfully.", data));
     }
 
     [HttpGet("{id:int}")]

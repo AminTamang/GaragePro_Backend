@@ -27,7 +27,8 @@ public class StaffService : IStaffService
                 Email = x.StaffEmail,
                 StaffRole = x.StaffRole,
                 PhoneNumber = x.StaffPhone,
-                CreatedAt = x.CreatedAt
+                CreatedAt = x.CreatedAt,
+                IsActive = x.IsActive
             })
             .ToListAsync();
     }
@@ -43,7 +44,8 @@ public class StaffService : IStaffService
                 Email = x.StaffEmail,
                 StaffRole = x.StaffRole,
                 PhoneNumber = x.StaffPhone,
-                CreatedAt = x.CreatedAt
+                CreatedAt = x.CreatedAt,
+                IsActive = x.IsActive
             })
             .FirstOrDefaultAsync();
     }
@@ -88,6 +90,11 @@ public class StaffService : IStaffService
         staff.StaffEmail = request.Email;
         staff.StaffRole = request.StaffRole;
         staff.StaffPhone = request.PhoneNumber;
+        
+        if (request.IsActive.HasValue)
+        {
+            staff.IsActive = request.IsActive.Value;
+        }
 
         await _context.SaveChangesAsync();
 

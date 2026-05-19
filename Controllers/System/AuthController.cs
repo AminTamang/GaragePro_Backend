@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using GaragePro.DTOs.Requests;
 using GaragePro.Helpers;
 using GaragePro.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using GaragePro.Models;
 
 namespace GaragePro.Controllers.System;
 
@@ -11,10 +14,41 @@ namespace GaragePro.Controllers.System;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public AuthController(IAuthService authService)
+    public AuthController(IAuthService authService, UserManager<ApplicationUser> userManager)
     {
         _authService = authService;
+        _userManager = userManager;
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> Me()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized(ApiResponse.Fail("Not authenticated."));
+        }
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user is null)
+        {
+            return NotFound(ApiResponse.Fail("User not found."));
+        }
+
+        var roles = await _userManager.GetRolesAsync(user);
+        return Ok(ApiResponse.Ok("Profile retrieved successfully.", new
+        {
+            userId = user.Id,
+            fullName = user.FullName,
+            email = user.Email,
+            role = roles.FirstOrDefault() ?? user.AppRole,
+            customerId = user.CustomerId,
+            staffId = user.StaffId,
+            phoneNumber = user.PhoneNumber
+        }));
     }
 
     [HttpPost("register")]

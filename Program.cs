@@ -1,6 +1,7 @@
 using System.Text;
 using GaragePro.Data;
 using GaragePro.Helpers;
+using GaragePro.Middleware;
 using GaragePro.Services.Implementations;
 using GaragePro.Services.Interfaces;
 using GaragePro.Models;
@@ -13,8 +14,23 @@ using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
+AppConfiguration.ValidateRequiredSettings(builder.Configuration);
+
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
 builder.Services.AddControllers();
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("GarageProFrontend", policy =>
+    {
+        policy.WithOrigins(
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "http://localhost:5174",
+                "http://127.0.0.1:5174")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = context =>
@@ -72,6 +88,10 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IVendorService, VendorService>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
+builder.Services.AddScoped<IStockMovementService, StockMovementService>();
+
+// Feature 15: Background service to automatically check low stock and send overdue reminders
+builder.Services.AddHostedService<NotificationBackgroundService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -117,7 +137,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseMiddleware<GlobalExceptionMiddleware>();
 app.UseHttpsRedirection();
+app.UseCors("GarageProFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

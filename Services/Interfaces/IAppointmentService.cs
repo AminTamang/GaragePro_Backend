@@ -9,4 +9,5 @@ public interface IAppointmentService
     Task<AppointmentResponse?> GetByIdAsync(int id);
     Task<(bool Success, string Message, AppointmentResponse? Data)> CreateAsync(CreateAppointmentRequest request);
     Task<(bool Success, string Message, AppointmentResponse? Data)> UpdateAsync(int id, UpdateAppointmentRequest request);
+    Task<(bool Success, string Message, AppointmentResponse? Data)> PatchAsync(int id, UpdateAppointmentStatusRequest request);
 }

@@ -1,6 +1,7 @@
 using GaragePro.Data;
 using GaragePro.DTOs.Requests;
 using GaragePro.DTOs.Responses;
+using GaragePro.Helpers;
 using GaragePro.Models;
 using GaragePro.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,64 @@ public class PartService : IPartService
     public PartService(AppDbContext context)
     {
         _context = context;
+    }
+
+    public async Task<PagedResult<PartResponse>> GetPagedAsync(PagedQuery query)
+    {
+        var page = query.SafePage;
+        var pageSize = query.SafePageSize;
+
+        var source = _context.Parts.AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLowerInvariant();
+            source = source.Where(x =>
+                x.PartName.ToLower().Contains(term) ||
+                (x.PartSku != null && x.PartSku.ToLower().Contains(term)) ||
+                (x.PartCategory != null && x.PartCategory.ToLower().Contains(term)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Category))
+        {
+            var cat = query.Category.Trim().ToLowerInvariant();
+            source = source.Where(x => x.PartCategory != null && x.PartCategory.ToLower() == cat);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.StockLevel))
+        {
+            var level = query.StockLevel.Trim().ToLowerInvariant();
+            var threshold = query.Threshold ?? 10;
+            if (level == "low")
+                source = source.Where(x => x.PartStockQty > 0 && x.PartStockQty < threshold);
+            else if (level == "out")
+                source = source.Where(x => x.PartStockQty <= 0);
+            else if (level == "in")
+                source = source.Where(x => x.PartStockQty > 0);
+        }
+
+        source = (query.SortBy?.ToLowerInvariant()) switch
+        {
+            "name" => query.SortAscending ? source.OrderBy(x => x.PartName) : source.OrderByDescending(x => x.PartName),
+            "stock" => query.SortAscending ? source.OrderBy(x => x.PartStockQty) : source.OrderByDescending(x => x.PartStockQty),
+            "price" => query.SortAscending ? source.OrderBy(x => x.PartUnitPrice) : source.OrderByDescending(x => x.PartUnitPrice),
+            _ => query.SortAscending ? source.OrderBy(x => x.PartId) : source.OrderByDescending(x => x.PartId)
+        };
+
+        var totalCount = await source.CountAsync();
+        var items = await source
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(MapPartResponse())
+            .ToListAsync();
+
+        return new PagedResult<PartResponse>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
     }
 
     public async Task<List<PartResponse>> GetAllAsync()

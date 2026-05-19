@@ -10,10 +10,12 @@ namespace GaragePro.Services.Implementations;
 public class PurchaseService : IPurchaseService
 {
     private readonly AppDbContext _context;
+    private readonly IStockMovementService _stockMovementService;
 
-    public PurchaseService(AppDbContext context)
+    public PurchaseService(AppDbContext context, IStockMovementService stockMovementService)
     {
         _context = context;
+        _stockMovementService = stockMovementService;
     }
 
     public async Task<List<PurchaseResponse>> GetAllAsync()
@@ -102,6 +104,13 @@ public class PurchaseService : IPurchaseService
             });
 
             part.PartStockQty += item.Quantity;
+            await _stockMovementService.RecordMovementAsync(
+                part.PartId,
+                "Purchase",
+                item.Quantity,
+                part.PartStockQty,
+                null,
+                $"Purchase from vendor #{request.VendorId}");
             purchase.PurchaseTotal += lineTotal;
             invoice.InvoiceTotal += lineTotal;
         }

@@ -10,5 +10,7 @@ public class NotificationResponse
     public int? InvoiceId { get; set; }
     public string Message { get; set; } = string.Empty;
     public bool IsSent { get; set; }
+    public bool IsRead { get; set; }
+    public DateTime? AcknowledgedAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }

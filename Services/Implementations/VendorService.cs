@@ -39,6 +39,50 @@ public class VendorService : IVendorService
             : ApiResponse.Ok("Vendor retrieved successfully.", vendor);
     }
 
+    public async Task<ApiResponse> GetHistoryAsync(int id, PagedQuery query)
+    {
+        var vendorExists = await _context.Vendors.AnyAsync(x => x.VendorId == id);
+        if (!vendorExists)
+        {
+            return ApiResponse.Fail("Vendor not found.");
+        }
+
+        var baseQuery = _context.Purchases
+            .Where(p => p.VendorId == id)
+            .AsQueryable();
+
+        var totalCount = await baseQuery.CountAsync();
+
+        // Sort
+        baseQuery = query.SortAscending
+            ? baseQuery.OrderBy(p => p.PurchaseDate)
+            : baseQuery.OrderByDescending(p => p.PurchaseDate);
+
+        var items = await baseQuery
+            .Skip((query.SafePage - 1) * query.SafePageSize)
+            .Take(query.SafePageSize)
+            .Select(p => new PurchaseResponse
+            {
+                Id = p.PurchaseId,
+                VendorId = id,
+                PurchaseDate = p.PurchaseDate,
+                PurchaseTotal = p.PurchaseTotal,
+                Notes = null,
+                Items = new List<PurchaseItemResponse>()
+            })
+            .ToListAsync();
+
+        var paged = new PagedResult<PurchaseResponse>
+        {
+            Items = items,
+            Page = query.SafePage,
+            PageSize = query.SafePageSize,
+            TotalCount = totalCount
+        };
+
+        return ApiResponse.Ok("Vendor purchase history retrieved successfully.", paged);
+    }
+
     public async Task<ApiResponse> CreateAsync(CreateVendorRequestDto request)
     {
         var duplicateMessage = await ValidateDuplicateAsync(null, request.Name, request.Phone, request.Email);

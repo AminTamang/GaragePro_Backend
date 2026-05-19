@@ -31,6 +31,13 @@ public class VendorsController : ControllerBase
         return response.Success ? Ok(response) : NotFound(response);
     }
 
+    [HttpGet("{id:int}/history")]
+    public async Task<IActionResult> GetHistory(int id, [FromQuery] PagedQuery query)
+    {
+        var response = await _vendorService.GetHistoryAsync(id, query);
+        return response.Success ? Ok(response) : NotFound(response);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateVendorRequestDto request)
     {

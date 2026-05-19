@@ -1,5 +1,6 @@
 using GaragePro.Data;
 using GaragePro.DTOs.Responses;
+using GaragePro.Helpers;
 using GaragePro.Models;
 using GaragePro.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -17,23 +18,119 @@ public class NotificationService : INotificationService
         _emailService = emailService;
     }
 
+    public async Task<PagedResult<NotificationResponse>> GetPagedAsync(PagedQuery query, string role, int? customerId)
+    {
+        var page = query.SafePage;
+        var pageSize = query.SafePageSize;
+
+        var source = _context.Notifications.AsQueryable();
+
+        if (string.Equals(role, "Customer", StringComparison.OrdinalIgnoreCase) && customerId.HasValue)
+        {
+            source = source.Where(x => x.CustomerId == customerId.Value);
+        }
+        else if (string.Equals(role, "Staff", StringComparison.OrdinalIgnoreCase))
+        {
+            source = source.Where(x => x.CustomerId == null);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLowerInvariant();
+            source = source.Where(x =>
+                x.NotifType.ToLower().Contains(term) ||
+                x.NotifMessage.ToLower().Contains(term));
+        }
+
+        source = query.SortAscending
+            ? source.OrderBy(x => x.CreatedAt)
+            : source.OrderByDescending(x => x.CreatedAt);
+
+        var totalCount = await source.CountAsync();
+        var items = await source
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(MapNotification())
+            .ToListAsync();
+
+        return new PagedResult<NotificationResponse>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+    }
+
     public async Task<List<NotificationResponse>> GetAllAsync()
     {
         return await _context.Notifications
             .OrderByDescending(x => x.CreatedAt)
-            .Select(x => new NotificationResponse
-            {
-                Id = x.NotificationId,
-                NotificationType = x.NotifType,
-                RecipientRole = x.CustomerId.HasValue ? "Customer" : "Admin",
-                CustomerId = x.CustomerId,
-                PartId = x.PartId,
-                InvoiceId = x.InvoiceId,
-                Message = x.NotifMessage,
-                IsSent = x.NotifSent,
-                CreatedAt = x.CreatedAt
-            })
+            .Select(MapNotification())
             .ToListAsync();
+    }
+
+    public async Task<(bool Success, string Message)> MarkReadAsync(int notificationId, string role, int? customerId)
+    {
+        var notification = await FindAccessibleNotificationAsync(notificationId, role, customerId);
+        if (notification is null)
+        {
+            return (false, "Notification not found.");
+        }
+
+        notification.IsRead = true;
+        await _context.SaveChangesAsync();
+        return (true, "Notification marked as read.");
+    }
+
+    public async Task<(bool Success, string Message)> AcknowledgeAsync(int notificationId, string role, int? customerId)
+    {
+        var notification = await FindAccessibleNotificationAsync(notificationId, role, customerId);
+        if (notification is null)
+        {
+            return (false, "Notification not found.");
+        }
+
+        notification.IsRead = true;
+        notification.AcknowledgedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        return (true, "Notification acknowledged.");
+    }
+
+    private async Task<Notification?> FindAccessibleNotificationAsync(int notificationId, string role, int? customerId)
+    {
+        var notification = await _context.Notifications.FindAsync(notificationId);
+        if (notification is null) return null;
+
+        if (string.Equals(role, "Customer", StringComparison.OrdinalIgnoreCase))
+        {
+            return notification.CustomerId == customerId ? notification : null;
+        }
+
+        if (string.Equals(role, "Staff", StringComparison.OrdinalIgnoreCase))
+        {
+            return notification.CustomerId is null ? notification : null;
+        }
+
+        return notification;
+    }
+
+    private static System.Linq.Expressions.Expression<Func<Notification, NotificationResponse>> MapNotification()
+    {
+        return x => new NotificationResponse
+        {
+            Id = x.NotificationId,
+            NotificationType = x.NotifType,
+            RecipientRole = x.CustomerId.HasValue ? "Customer" : "Admin",
+            CustomerId = x.CustomerId,
+            PartId = x.PartId,
+            InvoiceId = x.InvoiceId,
+            Message = x.NotifMessage,
+            IsSent = x.NotifSent,
+            IsRead = x.IsRead,
+            AcknowledgedAt = x.AcknowledgedAt,
+            CreatedAt = x.CreatedAt
+        };
     }
 
     public async Task<(bool Success, string Message, int CreatedCount)> CheckLowStockAsync()
